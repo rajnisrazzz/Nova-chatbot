@@ -2,7 +2,8 @@
 
 import { useState, useRef, useEffect } from 'react'
 import Message from './Message'
-import TypingIndicator from './TypingIndicator'          // ← imported here
+import TypingIndicator from './TypingIndicator'
+import SuggestionChips from './SuggestionChips'           // ← new import
 import { fetchBotReply } from '../api/fetchBotReply'
 
 const INITIAL_MESSAGES = [
@@ -22,26 +23,30 @@ function BotAvatar() {
 }
 
 export default function ChatWindow() {
-  const [messages, setMessages]     = useState(INITIAL_MESSAGES)
-  const [inputValue, setInputValue] = useState('')
-  const [isLoading, setIsLoading]   = useState(false)   // controls TypingIndicator
-  const bottomRef                   = useRef(null)
+  const [messages, setMessages]       = useState(INITIAL_MESSAGES)
+  const [inputValue, setInputValue]   = useState('')
+  const [isLoading, setIsLoading]     = useState(false)
+  const [showChips, setShowChips]     = useState(true)   // ← hidden after first send
+  const bottomRef                     = useRef(null)
 
-  // Auto-scroll whenever messages change OR typing indicator appears/disappears
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [messages, isLoading])
 
-  const handleSend = async () => {
-    const trimmed = inputValue.trim()
+  // ── Core send logic — used by both input bar AND chip clicks ─────────────
+  const sendMessage = async (text) => {
+    const trimmed = text.trim()
     if (!trimmed || isLoading) return
 
-    const userMessage    = { id: Date.now(), from: 'user', text: trimmed }
+    // Hide chips permanently after the very first message
+    setShowChips(false)
+
+    const userMessage     = { id: Date.now(), from: 'user', text: trimmed }
     const updatedMessages = [...messages, userMessage]
 
     setMessages(updatedMessages)
     setInputValue('')
-    setIsLoading(true)    // ← show TypingIndicator
+    setIsLoading(true)
 
     try {
       const replyText  = await fetchBotReply(updatedMessages)
@@ -53,8 +58,18 @@ export default function ChatWindow() {
         { id: Date.now() + 1, from: 'bot', text: `⚠️ Something went wrong: ${err.message}` },
       ])
     } finally {
-      setIsLoading(false)   // ← hide TypingIndicator (runs even if API fails)
+      setIsLoading(false)
     }
+  }
+
+  // Input bar send button
+  const handleSend = () => sendMessage(inputValue)
+
+  // Chip click — pass chip label directly into sendMessage
+  const handleChipClick = (chipLabel) => {
+    // Strip the decorative prefix (e.g. "✦  ") before sending
+    const cleanText = chipLabel.replace(/^✦\s+/, '')
+    sendMessage(cleanText)
   }
 
   const handleKeyDown = (e) => {
@@ -78,7 +93,6 @@ export default function ChatWindow() {
                 <line x1="12" y1="2" x2="12" y2="4" />
               </svg>
             </div>
-            {/* Status dot — amber while loading, green when idle */}
             <span className={`absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full border-2 border-gray-900 transition-colors duration-300 ${isLoading ? 'bg-amber-400' : 'bg-emerald-400'}`} />
           </div>
 
@@ -105,17 +119,19 @@ export default function ChatWindow() {
 
         {/* ── Messages ── */}
         <div className="flex-1 overflow-y-auto px-4 py-4 space-y-3 bg-gray-800">
-
           {messages.map((msg) => (
             <Message key={msg.id} role={msg.from} text={msg.text} />
           ))}
-
-          {/* TypingIndicator mounts when isLoading=true, unmounts when false */}
           {isLoading && <TypingIndicator />}
-
-          {/* Invisible scroll anchor */}
           <div ref={bottomRef} />
+        </div>
 
+        {/* ── Suggestion Chips — sits between messages and input bar ── */}
+        <div className="bg-gray-800 border-t border-gray-700/40 pt-3">
+          <SuggestionChips
+            onChipClick={handleChipClick}
+            visible={showChips}
+          />
         </div>
 
         {/* ── Input Bar ── */}
